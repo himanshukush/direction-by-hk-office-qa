@@ -110,6 +110,7 @@ input,select{width:100%;padding:11px;border-radius:11px;border:1px solid #54402a
   <button class="ghost" id="pauseBtn" onclick="togglePause()" aria-pressed="false">⏸ Pause Drama</button>
   <button id="loginBtn" onclick="ownerLogin()">Owner Login</button></div>
 </header>
+<div id="pinBar" class="hidden" style="padding:10px 16px;background:var(--card,#fff);border-bottom:1px solid #ddd"><form id="pinForm" autocomplete="off" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label for="pinInput"><b>Owner PIN</b></label><input id="pinInput" type="password" autocomplete="current-password" placeholder="Enter owner PIN" style="flex:1 1 180px"><button type="submit">Verify PIN</button><button type="button" class="ghost" onclick="document.getElementById('pinBar').classList.add('hidden')">Cancel</button><span id="pinStatus" class="sub" role="status"></span></form></div>
 <main>
 <section class="card">
   <div class="lane"><div class="bubble" id="bubble" style="left:14%"><div class="who" id="bWho">Bhram • Security Guard</div><div class="txt" id="bTxt">Gate par main akela jaag raha hoon. Baaki team so rahi hai, shor mat karo.</div></div></div>
@@ -1129,7 +1130,7 @@ async function load(){
    if(d&&d.ok){ownerVerified=true;d.tasks=(d.tasks||[]).map(t=>({...t,_full:true}));render(d);return;}
    ownerVerified=false;ownerKey=""; /* rejected PIN: privileged controls kabhi nahi dikhenge */
   }
-  const r=await fetch(BACKEND+"?action=state");const d=await r.json();render(sanitizePublic(d));
+  let d;try{d=await backendPost({action:"state"});}catch(e2){const r=await fetch(BACKEND+"?action=state");d=await r.json();}render(sanitizePublic(d));
  }
  catch(e){backendFeed=[{from:"Yogi",message:"Backend is not reachable right now; the office drama still runs locally.",at:new Date().toISOString()}];renderFeed();}
 }
@@ -1148,8 +1149,8 @@ function render(d){
  renderFeed();
  if(activeTask&&mode==="sleep")wakeOffice("task");
 }
-function ownerLogin(){const pin=prompt("Enter owner PIN:");if(pin){ownerKey=pin;ownerVerified=false;noteInteract();
- if(mode==="night")wakeOffice("owner");load();openChat(chatWith);}}
+function ownerLogin(){const bar=document.getElementById("pinBar");bar.classList.remove("hidden");document.getElementById("pinStatus").textContent="";setTimeout(()=>document.getElementById("pinInput").focus(),50);}
+document.getElementById("pinForm").addEventListener("submit",async ev=>{ev.preventDefault();const inp=document.getElementById("pinInput");const pin=inp.value;inp.value="";if(!pin)return;ownerKey=pin;ownerVerified=false;noteInteract();document.getElementById("pinStatus").textContent="Verifying…";if(mode==="night")wakeOffice("owner");await load();document.getElementById("pinStatus").textContent=ownerVerified?"Verified ✓":"PIN rejected";if(ownerVerified){document.getElementById("pinBar").classList.add("hidden");openChat(chatWith);}});
 /* Backend POST transport: Apps Script redirect/CORS blocks fetch reading responses cross-origin.
    Supported route: hidden iframe + top-level form POST (enctype text/plain, JSON in body, PIN body-only),
    backend replies HtmlService page that postMessages result to parent. Source-window + exact Apps Script host pattern + crypto reqId validated; backend targets exact office origin from allowlist. */
