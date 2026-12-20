@@ -272,7 +272,8 @@ const VOICE={
  "Dharambeer":{pitch:.78,rate:.8,volume:.85,female:false,style:"tired, slow, dukhi helper"},
  "Bhram":{pitch:.55,rate:.78,volume:1,female:false,style:"deep, slow, gate wala guard"}
 };
-let ownerKey="";let ownerVerified=false;/* PIN memory-only, never stored in package/storage */
+let ownerKey="";let ownerVerified=false;let lastBackendError="";let lastVisitorError="";
+function diagStatus(){const el=document.getElementById("pinStatus");if(el&&!ownerVerified)el.textContent=lastBackendError?("Backend: "+lastBackendError):(lastVisitorError?("Visitor load: "+lastVisitorError):el.textContent);}/* PIN memory-only, never stored in package/storage */
 let mode="sleep";           // sleep | waking | active
 let paused=false, busy=false, lastInteract=Date.now(), dayProgress=6;
 let backendFeed=[], localFeed=[], tasks=[], members=[], activeTask=false;
@@ -1127,12 +1128,13 @@ async function load(){
  try{
   if(ownerKey){
    const d=await post({action:"stateFull"});
-   if(d&&d.ok){ownerVerified=true;d.tasks=(d.tasks||[]).map(t=>({...t,_full:true}));render(d);return;}
+   if(d&&!d.ok)lastBackendError=String(d.error||"unknown error");
+   if(d&&d.ok){lastBackendError="";ownerVerified=true;d.tasks=(d.tasks||[]).map(t=>({...t,_full:true}));render(d);return;}
    ownerVerified=false;ownerKey=""; /* rejected PIN: privileged controls kabhi nahi dikhenge */
   }
-  let d;try{d=await backendPost({action:"state"});}catch(e2){const r=await fetch(BACKEND+"?action=state");d=await r.json();}render(sanitizePublic(d));
+  let d;try{d=await backendPost({action:"state"});if(d&&!d.ok)lastVisitorError=String(d.error||"unknown error");else lastVisitorError="";}catch(e2){lastVisitorError=String((e2&&e2.message)||e2||"load failed");try{const r=await fetch(BACKEND+"?action=state");d=await r.json();if(d&&d.ok)lastVisitorError="";else if(d)lastVisitorError=String(d.error||lastVisitorError);}catch(e3){lastVisitorError=String((e3&&e3.message)||e3||lastVisitorError);throw e3;}}render(sanitizePublic(d));diagStatus();
  }
- catch(e){backendFeed=[{from:"Yogi",message:"Backend is not reachable right now; the office drama still runs locally.",at:new Date().toISOString()}];renderFeed();}
+ catch(e){if(!lastVisitorError&&!lastBackendError)lastVisitorError=String((e&&e.message)||e||"load failed");diagStatus();backendFeed=[{from:"Yogi",message:"Backend is not reachable right now; the office drama still runs locally.",at:new Date().toISOString()}];renderFeed();}
 }
 function render(d){
  members=d.members||[];tasks=d.tasks||[];
@@ -1150,7 +1152,7 @@ function render(d){
  if(activeTask&&mode==="sleep")wakeOffice("task");
 }
 function ownerLogin(){const bar=document.getElementById("pinBar");bar.classList.remove("hidden");document.getElementById("pinStatus").textContent="";setTimeout(()=>document.getElementById("pinInput").focus(),50);}
-document.getElementById("pinForm").addEventListener("submit",async ev=>{ev.preventDefault();const inp=document.getElementById("pinInput");const pin=inp.value;inp.value="";if(!pin)return;ownerKey=pin;ownerVerified=false;noteInteract();document.getElementById("pinStatus").textContent="Verifying…";if(mode==="night")wakeOffice("owner");await load();document.getElementById("pinStatus").textContent=ownerVerified?"Verified ✓":"PIN rejected";if(ownerVerified){document.getElementById("pinBar").classList.add("hidden");openChat(chatWith);}});
+document.getElementById("pinForm").addEventListener("submit",async ev=>{ev.preventDefault();const inp=document.getElementById("pinInput");const pin=inp.value;inp.value="";if(!pin)return;ownerKey=pin;ownerVerified=false;noteInteract();document.getElementById("pinStatus").textContent="Verifying…";if(mode==="night")wakeOffice("owner");await load();document.getElementById("pinStatus").textContent=ownerVerified?"Verified ✓":("Login failed: "+(lastBackendError||lastVisitorError||"unknown error"));if(ownerVerified){document.getElementById("pinBar").classList.add("hidden");openChat(chatWith);}});
 /* Backend POST transport: Apps Script redirect/CORS blocks fetch reading responses cross-origin.
    Supported route: hidden iframe + top-level form POST (enctype text/plain, JSON in body, PIN body-only),
    backend replies HtmlService page that postMessages result to parent. Source-window + exact Apps Script host pattern + crypto reqId validated; backend targets exact office origin from allowlist. */
@@ -1185,9 +1187,9 @@ function backendPost(body){
 }
 async function post(body){body.key=ownerKey;let d;
  try{d=await backendPost(body);}
- catch(e){ /* fallback for local/mock environments where form transport unavailable */
-  const r=await fetch(BACKEND,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)});d=await r.json();}
- if(d&&d.ok)ownerVerified=true;else if(d&&d.error==="unauthorized"){ownerVerified=false;ownerKey="";}return d;}
+ catch(e){lastBackendError=String((e&&e.message)||e||"backend timeout");
+  try{const r=await fetch(BACKEND,{method:"POST",headers:{"Content-Type":"text/plain"},body:JSON.stringify(body)});d=await r.json();}catch(e2){d={ok:false,error:lastBackendError};}}
+ if(d&&d.ok){ownerVerified=true;lastBackendError="";}else{lastBackendError=String((d&&d.error)||lastBackendError||"unknown error");if(d&&d.error==="unauthorized"){ownerVerified=false;ownerKey="";}}diagStatus();return d;}
 async function createTask(){if(!ownerVerified)return alert("Owner verification required");const title=$("taskTitle").value.trim();if(!title)return alert("Write a task first");
  const d=await post({action:"createTask",title,assignee:$("assignee").value,stage:"story"});
  alert(d.ok?"Task created and sent to the team.":"Error: "+(d.error||"Check the PIN"));load();}
